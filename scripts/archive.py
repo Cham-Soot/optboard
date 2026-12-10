@@ -82,6 +82,7 @@ def write_xlsx(doc, marks, memos, path):
     head_font = Font(bold=True)
     head_fill = PatternFill("solid", fgColor="FFF2EFE7")
     conflict_fill = PatternFill("solid", fgColor="FFD9D9D9")  # 거래량 0 상충 — 확인 필요
+    ref_font = Font(italic=True, color="FF8B8474")  # 거래 없는 날의 기준가 — 체결가가 아님
 
     idx = {fmt_strike(r["strike"]) + "|" + r["date"]: r for r in doc["rows"]}
     wb = Workbook()
@@ -109,9 +110,16 @@ def write_xlsx(doc, marks, memos, path):
             row = ws.max_row
             contracts = doc.get("collection", {}).get(date, {}).get("contracts", {})
             for side, first in (("c", 1), ("p", 6)):
-                if is_conflict(contracts.get(sk + "|" + side, {})):
+                item = contracts.get(sk + "|" + side, {})
+                if is_conflict(item):
                     for col in range(first, first + 4):
                         ws.cell(row=row, column=col).fill = conflict_fill
+                ref = item.get("ref")
+                if item.get("status") == "no_trade" and isinstance(ref, (int, float)):
+                    for col in range(first, first + 4):
+                        cell = ws.cell(row=row, column=col)
+                        if cell.value is None:
+                            cell.value, cell.font = ref, ref_font
             mk = marks.get(k) or {}
             for cid, col in (("cH", 2), ("cL", 3), ("pH", 7), ("pL", 8)):
                 shape = mk.get(cid)

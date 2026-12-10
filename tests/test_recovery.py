@@ -92,6 +92,21 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual([sheet.cell(2, col).fill.fgColor.rgb for col in (1, 4, 6)], ['FFD9D9D9', 'FFD9D9D9', '00000000'])
         book.close()
 
+    def test_archive_sheet_shows_base_price_of_no_trade_side_in_gray_italic(self):
+        doc = {'expiry':'2507','label':'test','strikes':[100],'dates':['2025-07-10'],
+               'rows':[{'date':'2025-07-10','strike':100,'c':[None]*4,'p':[1,2,1,2]}],
+               'collection':{'2025-07-10':{'status':'complete','contracts':{
+                   '100|c':{'status':'no_trade','ref':7.5}, '100|p':{'status':'ok'}}}}}
+        archive.write_xlsx(doc, {}, {}, self.root / 'base.xlsx')
+        from openpyxl import load_workbook
+        book = load_workbook(self.root / 'base.xlsx')
+        sheet = book.active
+        self.assertEqual([sheet.cell(2, col).value for col in (1, 2, 3, 4, 6, 9)], [7.5, 7.5, 7.5, 7.5, 1, 2])
+        self.assertEqual([(bool(sheet.cell(2, col).font.i), sheet.cell(2, col).font.color.rgb) for col in (1, 4)],
+                         [(True, 'FF8B8474')] * 2)
+        self.assertFalse(sheet.cell(2, 6).font.i)
+        book.close()
+
     def test_archive_still_refuses_other_gaps(self):
         for item in ({'status':'missing'}, {'status':'invalid','error':'시가·고가·저가·종가 관계 불일치'}):
             with self.subTest(item=item):
