@@ -6,7 +6,7 @@ import datetime as dt
 import json
 from pathlib import Path
 import shutil
-from expiry_notice import expiry_of
+from expiry_notice import closed_days, expiry_of
 from public_data import public_doc, assert_public, atomic_json, script_json
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,7 +31,8 @@ def build(recent=3, site_dir=None, private=False):
     def render(embed, my=None):
         out = template
         for marker, value in (("/*__DATA__*/[]", embed), ("/*__CATALOG__*/[]", catalog),
-                              ("/*__EXPIRIES__*/{}", expiries), ("/*__MYMARKS__*/null", my)):
+                              ("/*__EXPIRIES__*/{}", expiries), ("/*__CLOSED__*/[]", sorted(closed_days())),
+                              ("/*__MYMARKS__*/null", my)):
             if out.count(marker) != 1:
                 raise ValueError("템플릿 자리표시자가 없거나 중복됩니다: " + marker)
             out = out.replace(marker, script_json(value))

@@ -76,6 +76,7 @@ class CollectionTests(unittest.TestCase):
         self.api.daily_ohlc.return_value=[{**price(),'volume':0}]
         collect.collect_one(self.api,'202610',CFG,DAY)
         self.assertEqual(self.read()['collection'][DAY]['contracts']['1100|c']['status'],'no_trade')
+        self.assertEqual(self.read()['collection'][DAY]['contracts']['1100|c']['ref'],11)
         self.assertEqual(self.read()['rows'][0]['c'],[None]*4)
 
     def test_invalid_ohlc_not_saved(self):
@@ -237,7 +238,7 @@ class CollectionTests(unittest.TestCase):
 
     def test_days_older_than_recheck_are_left_alone_when_settled(self):
         day='2026-09-01'
-        collect.save_doc(self.saved_state(day,{'1100|c':{'status':'no_trade'},
+        collect.save_doc(self.saved_state(day,{'1100|c':{'status':'no_trade','ref':None},
                                                '1100|p':{'status':'invalid','error':collect.NO_TRADE_CONFLICT}}))
         collect.collect_one(self.api,'202610',CFG,DAY)
         self.assertTrue(all(call.args[1]==DAY.replace('-','') for call in self.api.daily_ohlc.call_args_list))
@@ -257,6 +258,33 @@ class CollectionTests(unittest.TestCase):
         code,report=self.run_main(dated=True)
         self.assertEqual(report['history']['incomplete_count'],0)
         self.assertEqual(self.read()['collection'][day]['status'],'complete')
+
+    def test_old_no_trade_saved_without_base_price_is_read_once_more(self):
+        day='2026-09-01'
+        collect.save_doc(self.saved_state(day,{'1100|c':{'status':'no_trade'},'1100|p':{'status':'no_trade','ref':5}}))
+        self.api.daily_ohlc.side_effect=lambda code,start,end: [row for row in ({**price(day),'volume':0},price()) if start<=row['date'].replace('-','')<=end]
+        collect.collect_one(self.api,'202610',CFG,DAY)
+        self.assertEqual({call.args[0]:call.args[1] for call in self.api.daily_ohlc.call_args_list},{'C':'20260901','P':'20260911'})
+        saved=self.read()
+        self.assertEqual(saved['collection'][day]['contracts']['1100|c']['ref'],11)
+        self.assertEqual(saved['collection'][day]['contracts']['1100|p']['ref'],5)
+        self.assertFalse([r for r in saved['rows'] if r['date']==day and any(v is not None for v in r['c'])])
+        self.api.daily_ohlc.reset_mock()
+        collect.collect_one(self.api,'202610',CFG,DAY)
+        self.assertTrue(all(call.args[1]==DAY.replace('-','') for call in self.api.daily_ohlc.call_args_list))
+
+    def test_month_dropped_from_the_list_still_gets_its_last_session(self):
+        last='2026-09-09'
+        collect.save_doc({**document(),'expiry':'2609'})
+        self.api.index_ohlc.return_value={DAY:1100,last:1100}
+        self.api.daily_ohlc.side_effect=lambda code,start,end: [row for row in (price(last),price()) if start<=row['date'].replace('-','')<=end]
+        with patch.object(collect,'last_session',side_effect=lambda ym: last if ym=='202609' else '2026-10-08'):
+            code,report=self.run_main()
+            self.assertEqual((code,report['status'],report['targets']),(0,'complete',['202609','202610']))
+            closed=collect.load_doc('202609','TEST')['collection']
+            self.assertEqual({day:state['status'] for day,state in closed.items()},{last:'complete'})
+            _,report=self.run_main()
+            self.assertEqual(report['targets'],['202610'])
 
 
 class BoundaryTests(unittest.TestCase):

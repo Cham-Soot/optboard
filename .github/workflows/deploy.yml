@@ -29,7 +29,7 @@ jobs:
     timeout-minutes: 15
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.redeploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,5 +53,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+      # 방금 올린 파일이 곧바로 조회되지 않아 배포가 실패하는 일이 잦다 (actions/deploy-pages#451).
+      - run: sleep 20
       - uses: actions/deploy-pages@v4
         id: deploy
+        continue-on-error: true
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 60
+      - uses: actions/deploy-pages@v4
+        id: redeploy
+        if: steps.deploy.outcome == 'failure'

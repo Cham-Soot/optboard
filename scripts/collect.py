@@ -11,6 +11,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from expiry_notice import expiry_of
 from kis import Kis, KisError, kst_now
 from public_data import assert_public, atomic_json
 
@@ -178,11 +179,16 @@ def unresolved(item):
     return item.get("status") not in COMPLETE and item.get("error") != NO_TRADE_CONFLICT
 
 
+def owed(item):
+    """No verdict yet, or a no-trade verdict saved before its base price was kept."""
+    return unresolved(item) or (item.get("status") == "no_trade" and "ref" not in item)
+
+
 def collect_range(api, yyyymm, cfg, dates, repair_only=False):
     """Query each needed contract once for its entire required date range.
 
-    Days outside `dates` are only revisited for contracts without a verdict; their failures
-    stay in the history report instead of failing the requested days.
+    Days outside `dates` are only revisited for contracts that are still owed something;
+    their failures stay in the history report instead of failing the requested days.
     """
     dates = sorted(set(dates))
     if not dates:
@@ -218,7 +224,7 @@ def collect_range(api, yyyymm, cfg, dates, repair_only=False):
             if day in dates:
                 if repair_only and previous.get("status") in COMPLETE:
                     continue
-            elif not unresolved(previous):
+            elif not owed(previous):
                 continue
             code = contract.get("code")
             if not code:
@@ -274,6 +280,10 @@ def collect_range(api, yyyymm, cfg, dates, repair_only=False):
                 kept += 1
                 continue
             item = {"status": status, "checked": checked}
+            if status == "no_trade":
+                # KIS still sends the base price of a session without trades. It is not a trade,
+                # so it stays out of the price rows that marking and the ATM guess read.
+                item["ref"] = rows[day].get("close") or None
             if message:
                 item["error"] = message[:200]
                 if day in dates:
@@ -312,6 +322,23 @@ def collect_one(api, yyyymm, cfg, date, use_board=False):
     return collect_range(api, yyyymm, cfg, recheck_days(load_doc(yyyymm, cfg["PRODUCT"]), date) + [date])
 
 
+def last_session(yyyymm):
+    return expiry_of(int(yyyymm[:4]), int(yyyymm[4:])).isoformat()
+
+
+def closing_months(day, listed):
+    """KIS drops a month from its list after the last session; a late run still owes it that day."""
+    since = (dt.date.fromisoformat(day) - dt.timedelta(days=RECHECK_DAYS)).isoformat()
+    out = []
+    for path in sorted(Path(DATA).glob("[0-9][0-9][0-9][0-9].json")):
+        ym = "20" + path.stem
+        last = last_session(ym)
+        if ym < min(listed) and since <= last <= day and \
+                load_doc(ym, "").get("collection", {}).get(last, {}).get("status") != "complete":
+            out.append((ym, last))
+    return out
+
+
 def heal_missing(api, targets, cfg, today):
     errors = []
     for ym in targets:
@@ -319,7 +346,7 @@ def heal_missing(api, targets, cfg, today):
         if not doc.get("dates"):
             continue
         first = min(doc["dates"])
-        days = [day for day in recent_open_days(7, today) if day >= first
+        days = [day for day in recent_open_days(7, today) if first <= day <= last_session(ym)
                 and doc.get("collection", {}).get(day, {}).get("status") != "complete"]
         try:
             collect_range(api, ym, cfg, days, repair_only=True)
@@ -380,15 +407,19 @@ def main():
         targets = expiries if ym_arg or args.all or cfg["MONTHS"] == "all" else expiries[:1 if cfg["MONTHS"] == "near" else 2]
         if not targets:
             raise KisError("월물 목록이 없습니다", retryable=True)
+        jobs = [(ym, day.isoformat()) for ym in targets]
+        if not ym_arg:
+            jobs = closing_months(day.isoformat(), expiries) + jobs
+            targets = [ym for ym, _ in jobs]
         errors = []
-        for ym in targets:
+        for ym, date in jobs:
             try:
-                collect_one(api, ym, cfg, day.isoformat())
+                collect_one(api, ym, cfg, date)
             except CollectionIncomplete as exc:
                 print("미완료 종목만 한 번 더 확인합니다: " + str(exc))
                 time.sleep(2)
                 try:
-                    collect_range(api, ym, cfg, [day.isoformat()], repair_only=True)
+                    collect_range(api, ym, cfg, [date], repair_only=True)
                 except KisError as retry_error:
                     errors.append(retry_error)
             except KisError as exc:

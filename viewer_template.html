@@ -184,6 +184,8 @@ thead th.pad{background:var(--surface-2)}
 .memo::placeholder{color:transparent}
 .memo:hover::placeholder{color:var(--muted)}
 tbody tr.empty td{color:var(--muted);opacity:.5}
+td.ref .v{color:var(--muted);font-style:italic}
+tbody tr.empty td.ref{opacity:.85}
 
 /* marks */
 td.cell.m-box-hi .v{border-color:var(--hi)}
@@ -281,6 +283,7 @@ td.cell.m-box-lo .v,td.cell.m-ul-lo .v{color:var(--lo);font-weight:600}
           <span class="swatch"><i class="ulr"></i>고가 아랫줄</span>
           <span class="swatch"><i class="bxb"></i>저가 네모</span>
           <span class="swatch"><i class="ulb"></i>저가 아랫줄</span>
+          <span><em>기울임</em> 거래 없는 날의 기준가</span>
         </div>
       </div>
       <div class="mark-tools">
@@ -337,6 +340,7 @@ header{flex-wrap:wrap}
 const EMBEDDED = /*__DATA__*/[];
 const CATALOG  = /*__CATALOG__*/[];   // 보관 중인 전 월물 목록 (만기 지난 것 포함)
 const EXPIRIES = /*__EXPIRIES__*/{};  // 월물별 최종거래일 — 거래소 휴장일까지 반영된 값
+const CLOSED = new Set(/*__CLOSED__*/[]);  // 거래소 휴장일 (주말 포함)
 const DB = {};            // expiry -> doc
 const CAT = {};           // expiry -> 목록 정보 (아직 안 읽은 월물 포함)
 let cur = null;           // 현재 doc
@@ -549,6 +553,16 @@ async function selectExpiry(e){
   renderRail(); selectStrike(keep);
 }
 
+/** 지금 화면에 있어야 할 가장 최근 거래일. 수집은 16:12에 시작하므로 17시(한국시간)부터 당일을 기대한다. */
+function latestSession(now=new Date()){
+  const kst=new Date(now.getTime()+9*3600e3);          // 한국시간을 UTC 필드로 읽는다
+  const d=new Date(Date.UTC(kst.getUTCFullYear(),kst.getUTCMonth(),kst.getUTCDate()-(kst.getUTCHours()<17?1:0)));
+  for(let i=0;i<14;i++,d.setUTCDate(d.getUTCDate()-1)){
+    const day=d.toISOString().slice(0,10);
+    if(d.getUTCDay()%6 && !CLOSED.has(day)) return day;
+  }
+  return null;
+}
 function nearestATM(){
   // 마지막 영업일에서 콜 종가와 풋 종가가 가장 비슷한 행사가 = ATM 근사
   const last = cur.dates[cur.dates.length-1];
@@ -616,13 +630,24 @@ function selectStrike(s){
   renderGrid();
 }
 
-function cellTd(val, cid, k){
+/* 거래 없는 날 KIS가 내려주는 기준가. 체결가가 아니라서 흐리게 보여 주기만 하고,
+   시세(rows)에는 넣지 않으므로 자동 마킹·ATM 계산에는 쓰이지 않는다. */
+function refPrice(date, side){
+  const item=cur.collection?.[date]?.contracts?.[fmtStrike(curStrike)+'|'+side];
+  return item && item.status==='no_trade' && typeof item.ref==='number' ? item.ref : null;
+}
+function showRef(td, sp, val, ref){
+  if(val!=null || ref==null) return;
+  sp.textContent=fmtNum(ref); sp.title='거래 없음 · 기준가'; td.classList.add('ref');
+}
+function cellTd(val, cid, k, ref){
   const td=document.createElement('td');
   td.className='cell';
   if(isMine) td.tabIndex=0;
   td.dataset.cid=cid; td.dataset.k=k;
   const sp=document.createElement('span'); sp.className='v'; sp.textContent=fmtNum(val);
   td.appendChild(sp);
+  showRef(td,sp,val,ref);
   applyMarkClass(td);
   return td;
 }
@@ -649,19 +674,20 @@ function renderGrid(){
     const tr=document.createElement('tr');
     if(date===today) tr.className='today';
     if(r.c[3]==null && r.p[3]==null) tr.classList.add('empty');
+    const cr=refPrice(date,'c'), pr=refPrice(date,'p');
 
     // 콜: 시 고 저 종
-    tr.appendChild(plain(r.c[0]));
-    tr.appendChild(cellTd(r.c[1],'cH',k));
-    tr.appendChild(cellTd(r.c[2],'cL',k));
-    tr.appendChild(plain(r.c[3]));
+    tr.appendChild(plain(r.c[0],cr));
+    tr.appendChild(cellTd(r.c[1],'cH',k,cr));
+    tr.appendChild(cellTd(r.c[2],'cL',k,cr));
+    tr.appendChild(plain(r.c[3],cr));
     // 날짜
     const td=document.createElement('td'); td.className='date'; td.textContent=fmtDate(date); tr.appendChild(td);
     // 풋
-    tr.appendChild(plain(r.p[0]));
-    tr.appendChild(cellTd(r.p[1],'pH',k));
-    tr.appendChild(cellTd(r.p[2],'pL',k));
-    tr.appendChild(plain(r.p[3]));
+    tr.appendChild(plain(r.p[0],pr));
+    tr.appendChild(cellTd(r.p[1],'pH',k,pr));
+    tr.appendChild(cellTd(r.p[2],'pL',k,pr));
+    tr.appendChild(plain(r.p[3],pr));
     // 메모
     if(isMine){
       tr.appendChild(memoTd(k,0,r.memo1));
@@ -671,7 +697,7 @@ function renderGrid(){
     tb.appendChild(tr);
   });
 }
-function plain(v){ const td=document.createElement('td'); const s=document.createElement('span'); s.className='v'; s.style.padding='6px 9px'; s.style.display='block'; s.textContent=fmtNum(v); td.appendChild(s); return td; }
+function plain(v,ref){ const td=document.createElement('td'); const s=document.createElement('span'); s.className='v'; s.style.padding='6px 9px'; s.style.display='block'; s.textContent=fmtNum(v); td.appendChild(s); showRef(td,s,v,ref); return td; }
 function memoTd(k,i,seed){
   const td=document.createElement('td'); td.className='memo sep';
   const inp=document.createElement('input');
@@ -1070,7 +1096,9 @@ window.optboardMemo={
     const response=await fetch('data/collection_status.json',{cache:'no-store'});
     if(response.ok){const health=await response.json();const names={complete:'당일 수집 완료',complete_with_warnings:'당일 수집 완료 · 과거 자료 확인 필요',incomplete:'당일 일부 미완료',failed:'수집 실패',closed:'휴장일'};
       const daily=health.daily||{},history=health.history||{};
-      $('#collectionHealth').textContent='시세 '+(health.date||'')+' · '+(names[health.status]||'확인 필요')+
+      const due=latestSession(), late=due && health.date && health.date<due;
+      if(late) $('#collectionHealth').dataset.state='error';
+      $('#collectionHealth').textContent=(late?'지연 · '+fmtDate(due)+' 자료 아직 없음 · ':'')+'시세 '+(health.date||'')+' · '+(names[health.status]||'확인 필요')+
         (daily.expected_count?' · '+daily.complete_count+'/'+daily.expected_count+' 종목':'');
       const lines=['확인 시각: '+(health.checked||'확인 필요'),...(health.errors||[]),...(health.warnings||[])];
       for(const day of history.days||[])lines.push(day.expiry+' 월물 · '+day.date+' · '+day.complete_count+'/'+day.expected_count+' 종목 확인');
