@@ -35,7 +35,10 @@ jobs:
       retry: ${{ steps.collect.outputs.retry }}
       detail: ${{ steps.collect.outputs.detail }}
     steps:
+      # 앞 실행을 기다린 실행은 그 실행이 올린 자료에서 출발해야 저장할 때 충돌하지 않는다.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
