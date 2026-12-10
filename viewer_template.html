@@ -632,8 +632,8 @@ function selectStrike(s){
 
 /* 거래 없는 날 KIS가 내려주는 기준가. 체결가가 아니라서 흐리게 보여 주기만 하고,
    시세(rows)에는 넣지 않으므로 자동 마킹·ATM 계산에는 쓰이지 않는다. */
-function refPrice(date, side){
-  const item=cur.collection?.[date]?.contracts?.[fmtStrike(curStrike)+'|'+side];
+function refPrice(strike, date, side){
+  const item=cur.collection?.[date]?.contracts?.[fmtStrike(strike)+'|'+side];
   return item && item.status==='no_trade' && typeof item.ref==='number' ? item.ref : null;
 }
 function showRef(td, sp, val, ref){
@@ -674,7 +674,7 @@ function renderGrid(){
     const tr=document.createElement('tr');
     if(date===today) tr.className='today';
     if(r.c[3]==null && r.p[3]==null) tr.classList.add('empty');
-    const cr=refPrice(date,'c'), pr=refPrice(date,'p');
+    const cr=refPrice(curStrike,date,'c'), pr=refPrice(curStrike,date,'p');
 
     // 콜: 시 고 저 종
     tr.appendChild(plain(r.c[0],cr));
@@ -933,7 +933,7 @@ function zip(files){
 }
 const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const colName=i=>{let s='';i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26);}return s;};
-// style index: 0 default | 1 header | 2 date | 3 hi-box | 4 hi-ul | 5 lo-box | 6 lo-ul
+// style index: 0 default | 1 header | 2 date | 3 hi-box | 4 hi-ul | 5 lo-box | 6 lo-ul | 7~14 배경색 네모 | 15 기준가
 function styleFor(cid,shape,color){
   if(!shape) return 0;
   const hi=IS_HI[cid];
@@ -951,10 +951,13 @@ function exportXlsx(){
       const r=cur.index[fmtStrike(s)+'|'+date]||{c:[null,null,null,null],p:[null,null,null,null],memo1:'',memo2:''};
       const k=cur.expiry+'|'+fmtStrike(s)+'|'+date;
       const m=markOf(k); const mm=memoOf(k); const cc=colorOf(k);
+      const cr=refPrice(s,date,'c'), pr=refPrice(s,date,'p');
+      // 거래 없는 칸은 화면처럼 기준가를 넣는다. 직접 표시한 마킹이 없으면 회색 기울임(15)이다.
+      const num=(v,ref,st)=>v==null && ref!=null ? {t:'n',v:ref,st:st||15} : {t:'n',v:v,st:st};
       rows.push([
-        {t:'n',v:r.c[0]}, {t:'n',v:r.c[1],st:styleFor('cH',m.cH,cc.cH)}, {t:'n',v:r.c[2],st:styleFor('cL',m.cL,cc.cL)}, {t:'n',v:r.c[3]},
+        num(r.c[0],cr), num(r.c[1],cr,styleFor('cH',m.cH,cc.cH)), num(r.c[2],cr,styleFor('cL',m.cL,cc.cL)), num(r.c[3],cr),
         {t:'s',v:date,st:2},
-        {t:'n',v:r.p[0]}, {t:'n',v:r.p[1],st:styleFor('pH',m.pH,cc.pH)}, {t:'n',v:r.p[2],st:styleFor('pL',m.pL,cc.pL)}, {t:'n',v:r.p[3]},
+        num(r.p[0],pr), num(r.p[1],pr,styleFor('pH',m.pH,cc.pH)), num(r.p[2],pr,styleFor('pL',m.pL,cc.pL)), num(r.p[3],pr),
         {t:'s',v: mm? (mm[0]||'') : (r.memo1||'')},
         {t:'s',v: mm? (mm[1]||'') : (r.memo2||'')}
       ]);
@@ -975,10 +978,11 @@ function exportXlsx(){
   });
 
   const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-   +'<fonts count="4"><font><sz val="11"/><name val="맑은 고딕"/></font>'
+   +'<fonts count="5"><font><sz val="11"/><name val="맑은 고딕"/></font>'
    +'<font><b/><sz val="11"/><name val="맑은 고딕"/></font>'
    +'<font><b/><sz val="11"/><color rgb="FFC8102E"/><name val="맑은 고딕"/></font>'
-   +'<font><b/><sz val="11"/><color rgb="FF1B4FA8"/><name val="맑은 고딕"/></font></fonts>'
+   +'<font><b/><sz val="11"/><color rgb="FF1B4FA8"/><name val="맑은 고딕"/></font>'
+   +'<font><i/><sz val="11"/><color rgb="FF8B8474"/><name val="맑은 고딕"/></font></fonts>'
    +'<fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
    +'<fill><patternFill patternType="solid"><fgColor rgb="FFF2EFE7"/><bgColor indexed="64"/></patternFill></fill>'
    +['FFDDF0E3','FFFBE2E2','FFDFEAFB','FFF9F1CD'].map(rgb=>'<fill><patternFill patternType="solid"><fgColor rgb="'+rgb+'"/><bgColor indexed="64"/></patternFill></fill>').join('')+'</fills>'
@@ -989,7 +993,7 @@ function exportXlsx(){
    +'<border><left style="medium"><color rgb="FF1B4FA8"/></left><right style="medium"><color rgb="FF1B4FA8"/></right><top style="medium"><color rgb="FF1B4FA8"/></top><bottom style="medium"><color rgb="FF1B4FA8"/></bottom><diagonal/></border>'
    +'<border><left/><right/><top/><bottom style="medium"><color rgb="FF1B4FA8"/></bottom><diagonal/></border></borders>'
    +'<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-   +'<cellXfs count="15">'
+   +'<cellXfs count="16">'
    +'<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
    +'<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center"/></xf>'
    +'<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center"/></xf>'
@@ -998,6 +1002,7 @@ function exportXlsx(){
    +'<xf numFmtId="0" fontId="3" fillId="0" borderId="4" xfId="0" applyFont="1" applyBorder="1"/>'
    +'<xf numFmtId="0" fontId="3" fillId="0" borderId="5" xfId="0" applyFont="1" applyBorder="1"/>'
    +PALETTE.map((_,i)=>[true,false].map(hi=>'<xf numFmtId="0" fontId="'+(hi?2:3)+'" fillId="'+(3+i)+'" borderId="'+(hi?2:4)+'" xfId="0" applyFont="1" applyBorder="1" applyFill="1"/>').join('')).join('')
+   +'<xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
    +'</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
   const files=[
