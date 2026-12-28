@@ -1,1 +1,1 @@
-{"checked":"2026-12-29T02:49:17+09:00","status":"failed","errors":["정규장 종가 수집은 16시 이후 실행하세요"],"warnings":[],"date":"2026-12-29"}
+{"checked":"2026-12-29T05:15:59+09:00","status":"complete","errors":[],"warnings":[],"date":"2026-12-28","targets":["202701","202702"],"daily":{"expected_count":474,"complete_count":474},"history":{"status":"complete","incomplete_count":0,"days":[]}}
