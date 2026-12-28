@@ -1,1 +1,1 @@
-{"checked":"2026-12-29T02:47:32+09:00","date":"2026-12-29","status":"failed","errors":["수집 준비 단계 실패: calendar_sync"],"stage":"calendar_sync"}
+{"checked":"2026-12-29T02:49:17+09:00","status":"failed","errors":["정규장 종가 수집은 16시 이후 실행하세요"],"warnings":[],"date":"2026-12-29"}
