@@ -23,6 +23,14 @@ def scheduled_day(now, cal):
     return day.isoformat()
 
 
+def owed_day():
+    """The session a run without a date is after; empty while the market is closed."""
+    from collect import calendar_data, open_day
+    cal, now = calendar_data(), kst_now()
+    day = scheduled_day(now, cal) if os.getenv("GITHUB_EVENT_NAME") == "schedule" else now.date().isoformat()
+    return day if open_day(day, cal) else ""
+
+
 def describe_report(report, code):
     names = {"complete": "당일 수집 완료", "complete_with_warnings": "당일 수집 완료 · 과거 자료 확인 필요",
              "incomplete": "당일 일부 미완료", "failed": "수집 실패", "closed": "휴장일"}
@@ -60,11 +68,8 @@ def main():
             command = [sys.executable, str(ROOT / "scripts" / (stage + ".py"))]
             if stage == "collect":
                 if not day and os.getenv("GITHUB_EVENT_NAME") == "schedule":
-                    from collect import calendar_data, open_day
-                    cal = calendar_data()
-                    candidate = scheduled_day(kst_now(), cal)
-                    if open_day(candidate, cal):
-                        day = candidate
+                    day = owed_day()
+                    if day:
                         print("예약 실행 대상 거래일: " + day, flush=True)
                 if expiry: command += ["--expiry", expiry]
                 if day: command += ["--date", day]
@@ -76,6 +81,13 @@ def main():
         code, input_error = 2, str(exc)
         print(input_error)
     if stage != "collect" or input_error:
+        if not day and not input_error:
+            # The retry runs as a manual start: without this it would ask for today,
+            # which a delayed morning run or a holiday run was never after.
+            try:
+                day = owed_day()
+            except (ValueError, OSError):
+                pass
         atomic_json(ROOT / "data" / "collection_status.json", {
             "checked":kst_now().isoformat(timespec="seconds"), "date":day or kst_now().date().isoformat(),
             "status":"failed", "errors":[input_error or "수집 준비 단계 실패: " + stage], "stage":stage})
@@ -93,7 +105,7 @@ def main():
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             output.write("code=%d\nretry=%d\n" % (code, int(retry) if retry.isdigit() and int(retry) <= 4 else 4))
             detail = title + (" · " + "; ".join(report.get("errors", [])) if code else "")
-            output.write("date=%s\ndetail=%s\n" % (day or report.get("date", ""),
+            output.write("date=%s\ndetail=%s\n" % (day or (report.get("date", "") if stage == "collect" else ""),
                          detail.replace("\r", " ").replace("\n", " ")[:2000]))
     print("자동 수집 결과: 단계=%s, 종료코드=%s" % (stage, code))
     # Actions checkpoints partial data and deploys the status before reporting failure.
