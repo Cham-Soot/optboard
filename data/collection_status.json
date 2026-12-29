@@ -1,1 +1,1 @@
-{"checked":"2026-12-30T02:29:43+09:00","status":"failed","errors":["접근토큰 발급 실패 (네트워크): <urlopen error timed out>"],"warnings":[],"date":"2026-12-29"}
+{"checked":"2026-12-30T02:32:55+09:00","status":"complete","errors":[],"warnings":[],"date":"2026-12-29","targets":["202701","202702"],"daily":{"expected_count":474,"complete_count":474},"history":{"status":"complete","incomplete_count":0,"days":[]}}
